@@ -1,0 +1,19 @@
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 模型权重（单个 128MB，超过 GitHub 100MB 单文件限制，需重新训练生成）
+*.pth
+
+# 根目录误生成的重复副本（真正的项目在 gesture_recognition/ 下）
+/models/
+/gesture_images/
+/gesture_images_split/
+
+# 划分后的数据集（由 2.split_data.py 生成，不入库）
+gesture_recognition/gesture_images_split/
+
+# 训练产物与截图
+.screenshots/
+*.log
