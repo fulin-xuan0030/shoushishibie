@@ -11,10 +11,15 @@ __pycache__/
 /gesture_images/
 /gesture_images_split/
 
-# 原始数据与中间产物（只入库清洗后 + 最终划分的数据集）
+# 原始数据与中间产物
+# 5 类手势数据集只保留最终版：gesture_images_clean2 / gesture_images_split_clean2 / gesture_images_split_v4
 gesture_recognition/gesture_images_raw*/
 gesture_recognition/gesture_images_hard/
 gesture_recognition/gesture_images_split/
+gesture_recognition/gesture_images/
+gesture_recognition/gesture_images_clean/
+gesture_recognition/gesture_images_split_clean/
+gesture_recognition/gesture_images_split_v3/
 
 # 前后端运行环境与构建缓存
 fastapi-demo/.venv/
