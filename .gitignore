@@ -11,8 +11,19 @@ __pycache__/
 /gesture_images/
 /gesture_images_split/
 
-# 划分后的数据集（由 2.split_data.py 生成，不入库）
+# 划分后的数据集（由数据准备脚本生成，不入库）
 gesture_recognition/gesture_images_split/
+gesture_recognition/csl_number_images_split/
+
+# 前后端运行环境与构建缓存
+fastapi-demo/.venv/
+fastapi-demo/frontend/node_modules/
+fastapi-demo/frontend/dist/
+fastapi-demo/frontend/.vite*/
+fastapi-demo/frontend/.npm-cache/
+
+# 本地编辑器工作区
+*.code-workspace
 
 # 训练产物与截图
 .screenshots/
