@@ -15,6 +15,12 @@
         <div class="col-lg-6">
           <div class="camera-box" :class="{ 'is-mirror': mirrorEnabled }">
             <video ref="videoRef" autoplay playsinline muted></video>
+            <canvas
+              v-show="isCameraOn && handTrackingEnabled"
+              ref="handCanvasRef"
+              class="hand-overlay"
+              aria-hidden="true"
+            ></canvas>
 
             <!-- 未开启时的占位（相机图标 + 提示） -->
             <div v-if="!isCameraOn" class="placeholder">
@@ -36,6 +42,7 @@
                 <span class="listening-dot"></span>
                 {{ isRecognizing ? '实时识别' : '实时画面' }} · {{ fps }} FPS
               </div>
+              <div v-if="handTrackingEnabled" class="hud-hands">{{ handStatusText }}</div>
 
               <div class="hud-bar">
                 <span class="hud-gesture">{{ currentGesture || '等待识别…' }}</span>
@@ -72,6 +79,11 @@
               <input id="mirrorSwitch" v-model="mirrorEnabled" class="form-check-input" type="checkbox">
               <label class="form-check-label ms-2" for="mirrorSwitch">镜像画面</label>
             </div>
+
+            <div class="form-check form-switch d-flex align-items-center ms-2">
+              <input id="handSwitch" v-model="handTrackingEnabled" class="form-check-input" type="checkbox" :disabled="!isCameraOn || controlEnabled">
+              <label class="form-check-label ms-2" for="handSwitch">手部框</label>
+            </div>
           </div>
         </div>
 
@@ -105,6 +117,47 @@
           </div>
         </div>
       </div>
+
+      <!-- ========== 本机电脑控制：默认关闭，仅允许白名单动作 ========== -->
+      <section class="computer-control" aria-label="手势控制电脑">
+        <div class="control-head">
+          <div>
+            <h6>手势控制电脑</h6>
+            <p>控制运行 FastAPI 的本机；开启后会自动开始识别，不会发送任意按键。</p>
+          </div>
+          <div class="form-check form-switch d-flex align-items-center">
+            <input
+              id="computerControlSwitch"
+              class="form-check-input"
+              type="checkbox"
+              :checked="controlEnabled"
+              :disabled="!isCameraOn"
+              @change="setControlEnabled($event.target.checked)"
+            >
+            <label class="form-check-label ms-2" for="computerControlSwitch">
+              {{ controlEnabled ? '控制中' : '已关闭' }}
+            </label>
+          </div>
+        </div>
+
+        <div class="control-status" :class="{ active: controlEnabled }">
+          <span class="status-dot" :class="{ 'is-ok': controlEnabled }"></span>
+          <span>{{ controlStatus }}</span>
+          <span v-if="lastControlText" class="last-control">最近执行：{{ lastControlText }}</span>
+        </div>
+
+        <div class="control-grid">
+          <label v-for="item in gestureControls" :key="item.gesture" class="control-mapping">
+            <span>{{ item.gesture }}</span>
+            <select v-model="item.action" :aria-label="`${item.gesture}对应动作`" @change="resetControlTracking()">
+              <option v-for="option in CONTROL_ACTIONS" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <p class="control-hint">置信度 ≥ 80% · 连续稳定 3 次 · 动作冷却 2 秒；同一手势执行后需收回手或更换手势才能再次触发。</p>
+      </section>
     </div>
   </div>
 </template>
@@ -122,22 +175,51 @@ const props = defineProps({
 const emit = defineEmits(['recognized'])
 
 const videoRef = ref(null)
+const handCanvasRef = ref(null)
 const isCameraOn = ref(false)
 const isCameraStarting = ref(false)
 const isRecognizing = ref(false)
 const speakEnabled = ref(true)
 const mirrorEnabled = ref(true)
+const handTrackingEnabled = ref(true)
+const handStatusText = ref('手部检测待启动')
 const sentence = ref('')
 const currentGesture = ref('')
 const currentConfidence = ref(0)
 const statusText = ref('点击「开启摄像头」并授权后即可开始识别')
 const recentGestures = ref([])
 const fps = ref(0)
+const controlEnabled = ref(false)
+const controlStatus = ref('控制已关闭')
+const lastControlText = ref('')
+const gestureControls = ref([
+  { gesture: '手掌', aliases: ['布'], action: 'play_pause' },
+  { gesture: 'OK', aliases: [], action: 'enter' },
+  { gesture: '竖大拇指', aliases: ['点赞'], action: 'volume_up' },
+  { gesture: '比心', aliases: [], action: 'volume_down' },
+  { gesture: '拳头', aliases: ['石头'], action: 'escape' }
+])
 
-// 抓帧间隔、上传画面最大宽度与最低置信度阈值
+// 抓帧、手部检测与电脑控制参数
 const INTERVAL = 250
 const CAPTURE_MAX_WIDTH = 640
 const MIN_CONFIDENCE = 0.6
+const VOTE_WINDOW = 3
+const HAND_DETECT_INTERVAL = 90
+const CONTROL_MIN_CONFIDENCE = 0.8
+const CONTROL_STABLE_FRAMES = 3
+const CONTROL_COOLDOWN = 2000
+const CONTROL_ACTIONS = [
+  { value: 'none', label: '不执行操作' },
+  { value: 'play_pause', label: '播放 / 暂停（空格）' },
+  { value: 'enter', label: '确认（Enter）' },
+  { value: 'escape', label: '退出 / 取消（Esc）' },
+  { value: 'next', label: '下一项（→）' },
+  { value: 'previous', label: '上一项（←）' },
+  { value: 'volume_up', label: '增加音量' },
+  { value: 'volume_down', label: '降低音量' },
+  { value: 'mute', label: '静音 / 取消静音' }
+]
 
 let stream = null
 let timer = null
@@ -146,6 +228,19 @@ let lastAppended = ''
 let rafId = null
 let frameCount = 0
 let fpsStamp = 0
+let handLandmarker = null
+let handLoadPromise = null
+let lastHandDetectionAt = 0
+let lastVideoTime = -1
+let lastHandLandmarks = null
+let voteBuffer = []
+let handCount = 0
+let isUnmounted = false
+let controlCandidate = ''
+let controlStableCount = 0
+let controlLatchedGesture = ''
+let lastControlAt = 0
+let controlBusy = false
 
 const confidenceText = computed(() =>
   currentGesture.value ? (currentConfidence.value * 100).toFixed(1) + '%' : '—'
@@ -162,14 +257,138 @@ const modelName = computed(() => MODEL_NAMES[props.model] || props.model)
 // 切换模型时给出提示，后续抓帧会用新模型
 watch(() => props.model, () => {
   lastAppended = ''
+  resetControlTracking()
   statusText.value = '已切换识别模型：' + modelName.value
 })
+
+watch(handTrackingEnabled, (enabled) => {
+  clearHandOverlay()
+  if (enabled && isCameraOn.value) {
+    ensureHandLandmarker()
+  } else if (!enabled) {
+    handStatusText.value = '手部框已关闭'
+  }
+})
+
+const resetControlTracking = (releaseLatch = true) => {
+  controlCandidate = ''
+  controlStableCount = 0
+  voteBuffer = []
+  if (releaseLatch) controlLatchedGesture = ''
+}
+
+// ==================== 浏览器端手部检测 ====================
+
+const clearHandOverlay = () => {
+  const canvas = handCanvasRef.value
+  if (canvas) {
+    const context = canvas.getContext('2d')
+    context?.clearRect(0, 0, canvas.width, canvas.height)
+  }
+  handCount = 0
+  resetControlTracking()
+}
+
+const ensureHandLandmarker = async () => {
+  if (handLandmarker || handLoadPromise) return
+  handStatusText.value = '手部模型加载中…'
+  handLoadPromise = (async () => {
+    const { FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision')
+    const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm')
+    const detector = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: '/models/hand_landmarker.task',
+        delegate: 'GPU'
+      },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.6,
+      minHandPresenceConfidence: 0.6,
+      minTrackingConfidence: 0.5
+    })
+    if (isUnmounted) {
+      detector.close()
+      return
+    }
+    handLandmarker = detector
+    handStatusText.value = handTrackingEnabled.value ? '等待检测手部' : '手部框已关闭'
+  })().catch((error) => {
+    console.error('加载手部检测模型失败:', error)
+    handStatusText.value = '手部检测加载失败，请重新开关手部框'
+  }).finally(() => {
+    handLoadPromise = null
+  })
+  return handLoadPromise
+}
+
+const drawHandBoxes = (hands) => {
+  const canvas = handCanvasRef.value
+  const video = videoRef.value
+  if (!canvas || !video?.videoWidth) return
+  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+  }
+  const context = canvas.getContext('2d')
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  handCount = hands.length
+  handStatusText.value = hands.length ? `检测到 ${hands.length} 只手` : '未检测到手部'
+
+  if (!hands.length) {
+    resetControlTracking()
+    if (controlEnabled.value) controlStatus.value = '未检测到手，不会执行电脑操作'
+    return
+  }
+
+  hands.forEach((landmarks, index) => {
+    const xs = landmarks.map((point) => point.x * canvas.width)
+    const ys = landmarks.map((point) => point.y * canvas.height)
+    const padding = Math.max(8, canvas.width * 0.015)
+    const left = Math.max(0, Math.min(...xs) - padding)
+    const top = Math.max(0, Math.min(...ys) - padding)
+    const right = Math.min(canvas.width, Math.max(...xs) + padding)
+    const bottom = Math.min(canvas.height, Math.max(...ys) + padding)
+    const color = index === 0 ? '#9fd8b8' : '#d3d5db'
+
+    context.strokeStyle = color
+    context.lineWidth = Math.max(2, canvas.width / 320)
+    context.strokeRect(left, top, right - left, bottom - top)
+    context.fillStyle = color
+    const radius = Math.max(2, canvas.width / 360)
+    landmarks.forEach((point) => {
+      context.beginPath()
+      context.arc(point.x * canvas.width, point.y * canvas.height, radius, 0, Math.PI * 2)
+      context.fill()
+    })
+  })
+}
+
+const detectHands = (now) => {
+  const video = videoRef.value
+  if (!handLandmarker || !isCameraOn.value || !video || video.readyState < 2) return
+  if (now - lastHandDetectionAt < HAND_DETECT_INTERVAL || video.currentTime === lastVideoTime) return
+  lastHandDetectionAt = now
+  lastVideoTime = video.currentTime
+  try {
+    const result = handLandmarker.detectForVideo(video, now)
+    // 无论是否显示手部框，都保存关键点供抓帧时裁剪 ROI
+    lastHandLandmarks = result.landmarks || []
+    if (handTrackingEnabled.value) drawHandBoxes(lastHandLandmarks)
+    else handCount = lastHandLandmarks.length
+  } catch (error) {
+    console.error('手部检测失败:', error)
+    lastHandLandmarks = null
+    clearHandOverlay()
+    handStatusText.value = '手部检测暂不可用'
+  }
+}
 
 // ==================== 摄像头控制 ====================
 
 const measureFps = () => {
   frameCount += 1
   const now = performance.now()
+  detectHands(now)
   if (now - fpsStamp >= 1000) {
     fps.value = Math.round((frameCount * 1000) / (now - fpsStamp))
     frameCount = 0
@@ -230,6 +449,7 @@ const startCamera = async () => {
     fpsStamp = performance.now()
     frameCount = 0
     rafId = requestAnimationFrame(measureFps)
+    if (handTrackingEnabled.value) ensureHandLandmarker()
     statusText.value = '摄像头已开启，点击「开始识别」'
 
     const track = stream.getVideoTracks()[0]
@@ -267,6 +487,10 @@ const stopCamera = () => {
   if (videoRef.value) videoRef.value.srcObject = null
   isCameraOn.value = false
   fps.value = 0
+  clearHandOverlay()
+  handStatusText.value = handTrackingEnabled.value ? '手部检测待启动' : '手部框已关闭'
+  controlEnabled.value = false
+  controlStatus.value = '控制已关闭'
   statusText.value = '摄像头已关闭'
 }
 
@@ -279,7 +503,9 @@ const toggleRecognizing = () => {
 const startRecognizing = () => {
   if (!isCameraOn.value) return
   isRecognizing.value = true
-  statusText.value = '识别中：每 0.25 秒抓帧，上一帧未完成时自动跳过（' + modelName.value + '）'
+  // 识别依赖手部框裁剪 ROI，无论是否显示框都要加载检测器
+  ensureHandLandmarker()
+  statusText.value = '识别中：自动裁剪手部区域 · 每 0.25 秒抓帧（' + modelName.value + '）'
   timer = setInterval(captureAndPredict, INTERVAL)
   captureAndPredict()
 }
@@ -290,22 +516,52 @@ const stopRecognizing = () => {
     clearInterval(timer)
     timer = null
   }
+  resetControlTracking()
+  if (controlEnabled.value) {
+    controlEnabled.value = false
+    controlStatus.value = '控制已关闭'
+  }
   if (isCameraOn.value) statusText.value = '已停止识别'
 }
 
-// 抓当前帧 → 缩小并编码 JPEG → POST /predict?model=xxx
+// 按手部关键点裁剪正方形 ROI：图像里手占比越高，识别越准
+// （实测手只占画面 25% 时，整帧直送 56%，裁剪 ROI 后 85%）
+const cropHandRoi = (source) => {
+  const landmarks = lastHandLandmarks?.[0]
+  if (!landmarks?.length) return null
+  const w = source.width, h = source.height
+  const xs = landmarks.map((point) => point.x * w)
+  const ys = landmarks.map((point) => point.y * h)
+  const left = Math.min(...xs), right = Math.max(...xs)
+  const top = Math.min(...ys), bottom = Math.max(...ys)
+  const span = Math.max(right - left, bottom - top)
+  if (span < 24) return null
+  // 四周留 25% 余量，保证指尖/手腕不被切掉；裁成正方形匹配中心裁剪预处理
+  const side = Math.min(Math.round(span * 1.5), Math.min(w, h))
+  if (side < 32) return null
+  const cx = (left + right) / 2, cy = (top + bottom) / 2
+  const sx = Math.max(0, Math.min(w - side, Math.round(cx - side / 2)))
+  const sy = Math.max(0, Math.min(h - side, Math.round(cy - side / 2)))
+  const roi = document.createElement('canvas')
+  roi.width = side
+  roi.height = side
+  roi.getContext('2d').drawImage(source, sx, sy, side, side, 0, 0, side, side)
+  return roi
+}
+
+// 抓当前帧 → 裁剪手部 ROI → 编码 JPEG → POST /predict?model=xxx
 const captureAndPredict = () => {
   const video = videoRef.value
   if (isPredicting || !isRecognizing || !video || !video.videoWidth) return
   isPredicting = true
 
-  const canvas = document.createElement('canvas')
+  const fullFrame = document.createElement('canvas')
   const scale = Math.min(1, CAPTURE_MAX_WIDTH / video.videoWidth)
-  canvas.width = Math.round(video.videoWidth * scale)
-  canvas.height = Math.round(video.videoHeight * scale)
-  const context = canvas.getContext('2d')
+  fullFrame.width = Math.round(video.videoWidth * scale)
+  fullFrame.height = Math.round(video.videoHeight * scale)
   // 画面镜像只是观看体验，送给模型的始终是原始（未镜像）图像
-  context.drawImage(video, 0, 0, canvas.width, canvas.height)
+  fullFrame.getContext('2d').drawImage(video, 0, 0, fullFrame.width, fullFrame.height)
+  const canvas = cropHandRoi(fullFrame) || fullFrame
 
   canvas.toBlob(async (blob) => {
     if (!blob) {
@@ -327,18 +583,116 @@ const captureAndPredict = () => {
 }
 
 const handleResult = (record) => {
-  currentGesture.value = record.gesture_name
-  currentConfidence.value = record.confidence
+  // 低置信度帧不更新 HUD，避免无手/半只手时的乱跳误导用户
+  if (record.confidence >= 0.5) {
+    currentGesture.value = record.gesture_name
+    currentConfidence.value = record.confidence
+  } else {
+    currentGesture.value = ''
+    currentConfidence.value = record.confidence
+  }
   emit('recognized', record)
+  if (controlEnabled.value) processGestureControl(record)
 
-  // 置信度太低不追加；同一手势连续出现也不重复追加，避免刷屏
-  if (record.confidence < MIN_CONFIDENCE) return
-  if (record.gesture_name === lastAppended) return
+  // 多数投票：窗口内至少 2 帧高置信度同意才落文字，滤掉单帧抖动误判
+  voteBuffer.push({ gesture: record.gesture_name, confidence: record.confidence })
+  if (voteBuffer.length > VOTE_WINDOW) voteBuffer.shift()
+  const valid = voteBuffer.filter((item) => item.confidence >= MIN_CONFIDENCE)
+  if (valid.length < 2) return
+  const tally = {}
+  valid.forEach((item) => { tally[item.gesture] = (tally[item.gesture] || 0) + 1 })
+  const [winner, votes] = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]
+  if (votes < 2 || winner === lastAppended) return
 
-  lastAppended = record.gesture_name
-  sentence.value += record.gesture_name
-  recentGestures.value = [...recentGestures.value, record.gesture_name].slice(-8)
-  if (speakEnabled.value) speak(record.gesture_name)
+  lastAppended = winner
+  sentence.value += winner
+  recentGestures.value = [...recentGestures.value, winner].slice(-8)
+  if (speakEnabled.value) speak(winner)
+}
+
+// ==================== 手势控制本机电脑 ====================
+
+const setControlEnabled = (enabled) => {
+  controlEnabled.value = enabled
+  resetControlTracking()
+  if (!enabled) {
+    controlStatus.value = '控制已关闭'
+    return
+  }
+
+  // 电脑控制必须同时有手部检测结果，避免无手画面的模型输出触发按键
+  handTrackingEnabled.value = true
+  ensureHandLandmarker()
+  if (!isRecognizing.value) startRecognizing()
+  controlStatus.value = handCount ? '等待稳定手势' : '请将手放入画面'
+}
+
+const getControlConfig = (gestureName) => gestureControls.value.find((item) =>
+  item.gesture === gestureName || item.aliases.includes(gestureName)
+)
+
+const getActionLabel = (action) =>
+  CONTROL_ACTIONS.find((option) => option.value === action)?.label || action
+
+const processGestureControl = async (record) => {
+  if (!controlEnabled.value || !isRecognizing.value) return
+  if (!handLandmarker || !handTrackingEnabled.value || handCount === 0) {
+    resetControlTracking()
+    controlStatus.value = handTrackingEnabled.value ? '等待手部检测，不会执行电脑操作' : '请先开启手部框'
+    return
+  }
+
+  const config = getControlConfig(record.gesture_name)
+  if (record.confidence < CONTROL_MIN_CONFIDENCE) {
+    // 低置信度只打断连续计数，不解除已执行手势的锁存，防止抖动造成二次按键
+    resetControlTracking(false)
+    controlStatus.value = '等待高置信度的已映射手势'
+    return
+  }
+  if (!config?.action || config.action === 'none') {
+    resetControlTracking()
+    controlStatus.value = config?.action === 'none' ? `${record.gesture_name} 未绑定电脑操作` : '等待高置信度的已映射手势'
+    return
+  }
+
+  if (controlLatchedGesture === record.gesture_name) {
+    controlStatus.value = `${record.gesture_name} 已执行；请收回手或更换手势后再试`
+    return
+  }
+
+  if (controlCandidate === record.gesture_name) {
+    controlStableCount += 1
+  } else {
+    controlCandidate = record.gesture_name
+    controlStableCount = 1
+  }
+
+  if (controlStableCount < CONTROL_STABLE_FRAMES) {
+    controlStatus.value = `${record.gesture_name} 稳定确认中 ${controlStableCount}/${CONTROL_STABLE_FRAMES}`
+    return
+  }
+
+  const now = Date.now()
+  if (now - lastControlAt < CONTROL_COOLDOWN) {
+    controlStatus.value = '动作冷却中，暂不重复执行'
+    return
+  }
+  if (controlBusy) return
+
+  controlBusy = true
+  controlLatchedGesture = record.gesture_name
+  lastControlAt = now
+  const actionLabel = getActionLabel(config.action)
+  try {
+    await api.post('/control/actions', { action: config.action })
+    lastControlText.value = `${record.gesture_name} → ${actionLabel}`
+    controlStatus.value = `已执行：${actionLabel}`
+  } catch (error) {
+    controlLatchedGesture = ''
+    controlStatus.value = '执行失败：' + (error.response?.data?.detail || '请确认本机后端和控制依赖正常')
+  } finally {
+    controlBusy = false
+  }
 }
 
 // ==================== 语音播报（浏览器内置 TTS） ====================
@@ -354,6 +708,11 @@ const speak = (text) => {
 
 const speakSentence = () => speak(sentence.value)
 
-// 组件销毁前释放摄像头和定时器
-onBeforeUnmount(() => stopCamera())
+// 组件销毁前释放摄像头、定时器和手部检测资源
+onBeforeUnmount(() => {
+  isUnmounted = true
+  stopCamera()
+  handLandmarker?.close()
+  handLandmarker = null
+})
 </script>

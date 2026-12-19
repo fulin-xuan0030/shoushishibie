@@ -11,9 +11,10 @@ __pycache__/
 /gesture_images/
 /gesture_images_split/
 
-# 划分后的数据集（由数据准备脚本生成，不入库）
+# 原始数据与中间产物（只入库清洗后 + 最终划分的数据集）
+gesture_recognition/gesture_images_raw*/
+gesture_recognition/gesture_images_hard/
 gesture_recognition/gesture_images_split/
-gesture_recognition/csl_number_images_split/
 
 # 前后端运行环境与构建缓存
 fastapi-demo/.venv/
@@ -22,8 +23,18 @@ fastapi-demo/frontend/dist/
 fastapi-demo/frontend/.vite*/
 fastapi-demo/frontend/.npm-cache/
 
-# 本地编辑器工作区
+# 运行时抓拍原图（含摄像头实景，可能涉及隐私）
+fastapi-demo/captures/
+gesture_recognition/captures/
+
+# 本地编辑器工作区 / 会话产物
 *.code-workspace
+*.miora
+.workbuddy/
+
+# 效果预览与截图（临时验证产物）
+fastapi-demo/preview_*.html
+fastapi-demo/shot_*.png
 
 # 训练产物与截图
 .screenshots/

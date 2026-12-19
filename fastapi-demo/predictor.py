@@ -71,18 +71,24 @@ IMG_SIZE = 128
 FALLBACK_CLASS_NAMES = ["OK", "比心", "拳头", "手掌", "竖大拇指"]
 
 
-def build_transform(img_size):
-    """推理预处理：尺寸取自各模型 checkpoint（ResNet18 128 / AlexNet 224），
-    其余与训练时的 val_transform 完全一致。"""
-    return transforms.Compose(
-        [
-            transforms.Resize((img_size, img_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(
-                mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
-            ),
+def build_transform(img_size, center_crop=False):
+    """推理预处理：尺寸取自各模型 checkpoint。
+
+    resnet18 使用「短边缩放 + 中心裁剪」，与 15.train_gesture_improved.py 的
+    验证/测试预处理保持一致；其余模型沿用「直接拉伸」。
+    """
+    if center_crop:
+        steps = [
+            transforms.Resize(int(img_size * 1.14)),
+            transforms.CenterCrop(img_size),
         ]
+    else:
+        steps = [transforms.Resize((img_size, img_size))]
+    steps.append(transforms.ToTensor())
+    steps.append(
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     )
+    return transforms.Compose(steps)
 
 
 class GestureCNN(nn.Module):
@@ -147,7 +153,7 @@ class GesturePredictor:
         self._model = None
         self._class_names = list(FALLBACK_CLASS_NAMES)
         self._img_size = IMG_SIZE
-        self._transform = build_transform(IMG_SIZE)
+        self._transform = build_transform(IMG_SIZE, self.arch == "resnet18")
         self._lock = threading.Lock()
 
     @property
@@ -173,7 +179,7 @@ class GesturePredictor:
 
             self._class_names = checkpoint.get("class_names", FALLBACK_CLASS_NAMES)
             self._img_size = int(checkpoint.get("img_size", IMG_SIZE))
-            self._transform = build_transform(self._img_size)
+            self._transform = build_transform(self._img_size, self.arch == "resnet18")
             model = build_network(self.arch, len(self._class_names)).to(self.device)
             model.load_state_dict(checkpoint["model_state_dict"])
             model.eval()

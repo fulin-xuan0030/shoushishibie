@@ -54,6 +54,19 @@ class ModelConfig(BaseModel):
     default_model: str
 
 
+class ControlActionRequest(BaseModel):
+    action: Literal[
+        "play_pause",
+        "enter",
+        "escape",
+        "next",
+        "previous",
+        "volume_up",
+        "volume_down",
+        "mute",
+    ]
+
+
 class GestureBase(BaseModel):
     gesture_name: str = Field(min_length=1, max_length=50)
     confidence: float = Field(ge=0, le=1)
@@ -61,6 +74,7 @@ class GestureBase(BaseModel):
 
 class GestureCreate(GestureBase):
     image_name: str | None = None
+    image_path: str | None = None
 
 
 class GestureUpdate(GestureBase):
@@ -70,9 +84,27 @@ class GestureUpdate(GestureBase):
 class GestureResponse(GestureBase):
     id: int
     image_name: str | None = None
+    image_path: str | None = None
     user_id: int | None = None
     model_key: str | None = None
+    predicted_label: str | None = None
+    review_status: str | None = None
+    backfill_path: str | None = None
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class HardCaseResponse(GestureResponse):
+    """难例条目：在记录基础上带出是否误判与归属用户。"""
+    is_misclassified: bool = False
+    username: str | None = None
+
+
+class HardCaseBackfill(BaseModel):
+    label: str = Field(min_length=1, max_length=50)
+
+
+class HardCaseSkip(BaseModel):
+    reason: str | None = None

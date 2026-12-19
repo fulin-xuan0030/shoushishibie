@@ -26,8 +26,12 @@ class GestureRecord(Base):
     gesture_name = Column(String(50), nullable=False)
     confidence = Column(Float, nullable=False)
     image_name = Column(String(255), nullable=True)
+    image_path = Column(String(255), nullable=True)
     user_id = Column(Integer, nullable=True, index=True)
     model_key = Column(String(50), nullable=True)
+    predicted_label = Column(String(50), nullable=True)
+    review_status = Column(String(20), nullable=True, default="pending")
+    backfill_path = Column(String(255), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.now)
 
 

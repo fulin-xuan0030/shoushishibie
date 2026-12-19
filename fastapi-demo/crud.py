@@ -20,8 +20,11 @@ def create_record(db: Session, record: GestureCreate, user_id: int, model_key: s
         gesture_name=record.gesture_name,
         confidence=record.confidence,
         image_name=record.image_name,
+        image_path=record.image_path,
         user_id=user_id,
         model_key=model_key,
+        predicted_label=record.gesture_name,
+        review_status="pending",
     )
     db.add(db_record)
     db.commit()

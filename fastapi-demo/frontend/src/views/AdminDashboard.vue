@@ -46,6 +46,10 @@
         <div class="card"><div class="card-body"><div class="panel-title">模型使用分布</div><div class="model-pills"><span v-for="item in stats.models || []" :key="item[0]">{{ modelName(item[0]) }} <strong>{{ item[1] }}</strong></span></div></div></div>
       </section>
 
+      <section v-else-if="tab === 'hardcases'" class="admin-section"><HardCaseReview /></section>
+
+      <section v-else-if="tab === 'experiments'" class="admin-section"><TrainingExperiments /></section>
+
       <section v-else-if="tab === 'records'" class="admin-section"><RecordList admin /></section>
 
       <section v-else-if="tab === 'users'" class="admin-section">
@@ -87,9 +91,11 @@ import { useRouter } from 'vue-router'
 import api from '../api'
 import { authState, clearSession } from '../auth'
 import RecordList from '../components/RecordList.vue'
+import HardCaseReview from '../components/HardCaseReview.vue'
+import TrainingExperiments from '../components/TrainingExperiments.vue'
 
 const router = useRouter()
-const tabs = [{ key: 'overview', label: '统计看板', num: '01' }, { key: 'records', label: '识别记录', num: '02' }, { key: 'users', label: '用户管理', num: '03' }, { key: 'models', label: '模型配置', num: '04' }]
+const tabs = [{ key: 'overview', label: '统计看板', num: '01' }, { key: 'hardcases', label: '难例回流', num: '02' }, { key: 'experiments', label: '训练实验', num: '03' }, { key: 'records', label: '识别记录', num: '04' }, { key: 'users', label: '用户管理', num: '05' }, { key: 'models', label: '模型配置', num: '06' }]
 const tab = ref('overview')
 const stats = ref({})
 const users = ref([])

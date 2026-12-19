@@ -19,6 +19,7 @@
               <th>手势类别</th>
               <th>置信度</th>
               <th>图片名</th>
+              <th>原图</th>
               <th>模型</th>
               <th>识别时间</th>
               <th>操作</th>
@@ -31,6 +32,17 @@
               <td>{{ record.gesture_name }}</td>
               <td>{{ (record.confidence * 100).toFixed(1) }}%</td>
               <td>{{ record.image_name || '—' }}</td>
+              <td>
+                <img
+                  v-if="thumbUrls[record.id]"
+                  :src="thumbUrls[record.id]"
+                  class="record-thumb"
+                  :alt="`${record.gesture_name} 原图`"
+                  @click="openPreview(record)"
+                >
+                <span v-else-if="record.image_path" class="text-muted thumb-loading">加载中</span>
+                <span v-else class="text-muted">—</span>
+              </td>
               <td>{{ record.model_key || '—' }}</td>
               <td>{{ formatTime(record.created_at) }}</td>
               <td>
@@ -86,11 +98,30 @@
         </div>
       </div>
     </div>
+
+    <!-- ========== 原图预览弹窗 ========== -->
+    <div v-if="previewRecord" class="modal-backdrop-custom" @click.self="closePreview"></div>
+    <div v-if="previewRecord" class="modal d-block" tabindex="-1" role="dialog">
+      <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">识别原图 · {{ previewRecord.gesture_name }}</h5>
+          <button type="button" class="btn-close" @click="closePreview"></button>
+        </div>
+        <div class="modal-body text-center">
+          <img :src="previewRecord.url" class="preview-image" :alt="`${previewRecord.gesture_name} 原图`">
+          <div class="text-muted small mt-2">
+            置信度 {{ (previewRecord.confidence * 100).toFixed(1) }}%
+            · 模型 {{ previewRecord.model_key || '—' }}
+            · {{ formatTime(previewRecord.created_at) }}
+          </div>
+        </div>
+      </div></div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { reactive, ref, onMounted, onBeforeUnmount } from 'vue'
 import api from '../api'
 
 // 各模型支持的 5 个手势类别，和后端各 checkpoint 里的 class_names 一致
@@ -102,11 +133,44 @@ const showEditModal = ref(false)
 const editId = ref(null)
 const formData = ref({ gesture_name: '', confidence: 0 })
 
-// 查询全部识别记录
+// 原图缩略图：id -> objectURL；用带 token 的 fetch 拉取，避免 img 直链绕过鉴权
+const thumbUrls = reactive({})
+const previewRecord = ref(null)
+let objectUrls = []
+
+const releaseThumbs = () => {
+  objectUrls.forEach((url) => URL.revokeObjectURL(url))
+  objectUrls = []
+  Object.keys(thumbUrls).forEach((key) => delete thumbUrls[key])
+}
+
+const loadThumb = async (record) => {
+  if (!record.image_path || thumbUrls[record.id]) return
+  try {
+    const response = await api.get(`/records/${record.id}/image`, { responseType: 'blob' })
+    const url = URL.createObjectURL(response.data)
+    objectUrls.push(url)
+    thumbUrls[record.id] = url
+  } catch (error) {
+    console.error(`记录 ${record.id} 原图加载失败:`, error)
+  }
+}
+
+const openPreview = (record) => {
+  const url = thumbUrls[record.id]
+  if (!url) return
+  previewRecord.value = { ...record, url }
+}
+
+const closePreview = () => { previewRecord.value = null }
+
+// 查询全部识别记录，并为带原图的记录加载缩略图
 const fetchRecords = async () => {
   try {
     const response = await api.get('/records')
+    releaseThumbs()
     records.value = response.data
+    response.data.forEach(loadThumb)
   } catch (error) {
     console.error('获取识别记录失败:', error)
   }
@@ -159,4 +223,29 @@ const formatTime = (value) => (value ? value.replace('T', ' ').slice(0, 19) : '�
 defineExpose({ fetchRecords })
 
 onMounted(fetchRecords)
+onBeforeUnmount(() => { releaseThumbs(); closePreview() })
 </script>
+
+<style scoped>
+.record-thumb {
+  display: block;
+  width: 56px;
+  height: 40px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: zoom-in;
+  transition: border-color .2s ease, opacity .2s ease;
+}
+.record-thumb:hover { border-color: var(--ok); opacity: .9; }
+.thumb-loading { font-size: .75rem; }
+.preview-image {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .25);
+}
+</style>

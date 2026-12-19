@@ -27,7 +27,7 @@
       <span class="kicker">用户端 · 实时识别</span>
       <h1 class="display"><span class="line">让手语</span><span class="line">被听见</span></h1>
       <p class="lede">摄像头把手语实时转成文字并朗读，对方开口时实时转成大字幕。识别记录只属于当前账号。</p>
-      <div class="meta-row"><span>摄像头识别手势</span><span>文字实时拼接</span><span>语音播报</span><span>语音转大字幕</span><span>个人记录可修正</span></div>
+      <div class="meta-row"><span>摄像头识别手势</span><span>双手实时框选</span><span>手势控制电脑</span><span>文字实时拼接</span><span>语音播报</span><span>语音转大字幕</span><span>个人记录可修正</span></div>
       <div class="model-bar">
         <span class="status-dot" :class="connected ? 'is-ok' : 'is-bad'"></span>
         <span class="model-status">{{ connected ? '后端已连接' : '后端未连接' }}</span>

@@ -1,16 +1,22 @@
 import io
+import mimetypes
 import os
 from collections import Counter
 from datetime import datetime, timedelta
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from PIL import Image
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 import auth
+import captures
+import computer_control
 import crud
+import experiments
+import hard_cases
 import models
 import predictor
 import schemas
@@ -26,6 +32,23 @@ def initialize_database():
             connection.execute(text("ALTER TABLE gesture_records ADD COLUMN user_id INT NULL"))
         if "model_key" not in columns:
             connection.execute(text("ALTER TABLE gesture_records ADD COLUMN model_key VARCHAR(50) NULL"))
+        if "image_path" not in columns:
+            connection.execute(text("ALTER TABLE gesture_records ADD COLUMN image_path VARCHAR(255) NULL"))
+        if "predicted_label" not in columns:
+            connection.execute(text("ALTER TABLE gesture_records ADD COLUMN predicted_label VARCHAR(50) NULL"))
+        if "review_status" not in columns:
+            connection.execute(text("ALTER TABLE gesture_records ADD COLUMN review_status VARCHAR(20) NULL"))
+        if "backfill_path" not in columns:
+            connection.execute(text("ALTER TABLE gesture_records ADD COLUMN backfill_path VARCHAR(255) NULL"))
+    # 历史记录回填：predicted_label 取当时的识别类别，review_status 默认 pending
+    with engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE gesture_records SET predicted_label = gesture_name "
+            "WHERE predicted_label IS NULL AND gesture_name IS NOT NULL"
+        ))
+        connection.execute(text(
+            "UPDATE gesture_records SET review_status = 'pending' WHERE review_status IS NULL"
+        ))
     indexes = {index["name"] for index in inspect(engine).get_indexes("gesture_records")}
     if "ix_gesture_records_user_id" not in indexes:
         with engine.begin() as connection:
@@ -152,8 +175,10 @@ async def predict_gesture(
     db: Session = Depends(get_db),
     user: models.User = Depends(auth.get_current_user),
 ):
+    raw = await file.read()
     try:
-        image = Image.open(io.BytesIO(await file.read()))
+        image = Image.open(io.BytesIO(raw))
+        image_format = image.format
         image.load()
     except Exception:
         raise HTTPException(status_code=400, detail="图片无法解析，请上传 jpg/png 等图片文件")
@@ -168,12 +193,28 @@ async def predict_gesture(
     except FileNotFoundError as error:
         raise HTTPException(status_code=503, detail=str(error))
 
+    image_path = captures.save_capture(raw, captures.suffix_for_format(image_format))
     record = schemas.GestureCreate(
         gesture_name=gesture_name,
         confidence=round(confidence, 4),
         image_name=file.filename,
+        image_path=image_path,
     )
     return crud.create_record(db, record, user.id, model_key)
+
+
+@app.post("/control/actions")
+def control_computer(
+    data: schemas.ControlActionRequest,
+    user: models.User = Depends(auth.get_current_user),
+):
+    try:
+        label = computer_control.execute_action(data.action)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=500, detail="本机键盘控制失败：" + str(error))
+    return {"message": "已执行：" + label, "action": data.action}
 
 
 @app.get("/records", response_model=list[schemas.GestureResponse])
@@ -195,6 +236,21 @@ def read_record(
     return get_accessible_record(db, record_id, user)
 
 
+@app.get("/records/{record_id}/image")
+def read_record_image(
+    record_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """读取识别时的原图；归属校验与记录一致，防止越权访问他人抓帧。"""
+    record = get_accessible_record(db, record_id, user)
+    path = captures.resolve_capture(record.image_path)
+    if path is None:
+        raise HTTPException(status_code=404, detail="该记录没有原图或图片文件已丢失")
+    media_type, _ = mimetypes.guess_type(path.name)
+    return FileResponse(path, media_type=media_type or "image/jpeg")
+
+
 @app.put("/records/{record_id}", response_model=schemas.GestureResponse)
 def update_record(
     record_id: int,
@@ -213,7 +269,9 @@ def delete_record(
     user: models.User = Depends(auth.get_current_user),
 ):
     db_record = get_accessible_record(db, record_id, user)
-    return {"message": "删除成功", "record": crud.delete_record(db, db_record)}
+    deleted = crud.delete_record(db, db_record)
+    captures.delete_capture(deleted.image_path)
+    return {"message": "删除成功", "record": deleted}
 
 
 @app.get("/admin/stats")
@@ -327,10 +385,173 @@ def admin_delete_user(
         admin_count = db.query(models.User).filter(models.User.role == "admin").count()
         if admin_count <= 1:
             raise HTTPException(status_code=400, detail="必须保留至少一名管理员")
+    user_records = db.query(models.GestureRecord).filter(
+        models.GestureRecord.user_id == user.id
+    ).all()
+    for record in user_records:
+        captures.delete_capture(record.image_path)
     db.query(models.GestureRecord).filter(models.GestureRecord.user_id == user.id).delete()
     db.delete(user)
     db.commit()
-    return {"message": "用户及其识别记录已删除"}
+    return {"message": "用户及其识别记录、原图已删除"}
+
+
+@app.get("/admin/hard-cases")
+def admin_hard_cases(
+    status: str | None = None,
+    misclassified: int | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(auth.require_admin),
+):
+    """带原图的识别记录 = 难例候选池；可按回流状态过滤。"""
+    query = (
+        db.query(models.GestureRecord, models.User.username)
+        .outerjoin(models.User, models.GestureRecord.user_id == models.User.id)
+        .filter(models.GestureRecord.image_path.isnot(None))
+    )
+    all_rows = query.all()
+    counts = {"pending": 0, "backfilled": 0, "skipped": 0}
+    misclassified = 0
+    for record, _ in all_rows:
+        state = record.review_status or "pending"
+        counts[state] = counts.get(state, 0) + 1
+        if record.predicted_label and record.gesture_name != record.predicted_label:
+            misclassified += 1
+
+    if status and status in ("pending", "backfilled", "skipped"):
+        query = query.filter(models.GestureRecord.review_status == status)
+    if misclassified:
+        query = query.filter(
+            models.GestureRecord.predicted_label.isnot(None),
+            models.GestureRecord.gesture_name != models.GestureRecord.predicted_label,
+        )
+    rows = query.order_by(models.GestureRecord.created_at.desc()).offset(skip).limit(limit).all()
+
+    items = [
+        schemas.HardCaseResponse(
+            id=record.id,
+            gesture_name=record.gesture_name,
+            confidence=record.confidence,
+            image_name=record.image_name,
+            image_path=record.image_path,
+            user_id=record.user_id,
+            model_key=record.model_key,
+            predicted_label=record.predicted_label,
+            review_status=record.review_status or "pending",
+            backfill_path=record.backfill_path,
+            created_at=record.created_at,
+            is_misclassified=bool(
+                record.predicted_label and record.gesture_name != record.predicted_label
+            ),
+            username=username,
+        )
+        for record, username in rows
+    ]
+    return {
+        "summary": {
+            "total": len(all_rows),
+            "pending": counts["pending"],
+            "backfilled": counts["backfilled"],
+            "skipped": counts["skipped"],
+            "misclassified": misclassified,
+        },
+        "labels": hard_cases.list_labels(),
+        "datasets": hard_cases.dataset_overview(),
+        "items": items,
+    }
+
+
+@app.post("/admin/hard-cases/{record_id}/backfill")
+def admin_backfill_hard_case(
+    record_id: int,
+    data: schemas.HardCaseBackfill,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(auth.require_admin),
+):
+    """把某条难例原图按选定标签写回训练集。"""
+    record = db.get(models.GestureRecord, record_id)
+    if record is None or not record.image_path:
+        raise HTTPException(status_code=404, detail="记录不存在或没有原图")
+    source = captures.resolve_capture(record.image_path)
+    if source is None:
+        raise HTTPException(status_code=404, detail="原图文件已丢失")
+    label = data.label.strip()
+    if label not in hard_cases.list_labels():
+        raise HTTPException(status_code=400, detail="不支持的标签：%s" % label)
+    try:
+        result = hard_cases.write_back(source, label, record.id)
+    except (ValueError, FileNotFoundError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    record.gesture_name = label
+    record.review_status = "backfilled"
+    record.backfill_path = result["path"]
+    db.commit()
+    result["record_id"] = record.id
+    return result
+
+
+@app.post("/admin/hard-cases/{record_id}/undo")
+def admin_undo_backfill(
+    record_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(auth.require_admin),
+):
+    """撤销写回：删除训练集里的副本，状态回到待处理。"""
+    record = db.get(models.GestureRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    removed = hard_cases.remove_backfill(record.backfill_path)
+    record.backfill_path = None
+    record.review_status = "pending"
+    db.commit()
+    return {"message": "已撤销写回" if removed else "已重置状态（训练副本可能已不存在）"}
+
+
+@app.post("/admin/hard-cases/{record_id}/skip")
+def admin_skip_hard_case(
+    record_id: int,
+    data: schemas.HardCaseSkip,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(auth.require_admin),
+):
+    """标记为已忽略，不再出现在待处理列表。"""
+    record = db.get(models.GestureRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    record.review_status = "skipped"
+    db.commit()
+    return {"message": "已标记忽略"}
+
+
+@app.get("/admin/experiments")
+def admin_experiments(admin: models.User = Depends(auth.require_admin)):
+    """训练实验看板：扫描所有模型权重的元数据并汇总。"""
+    return experiments.list_experiments()
+
+
+@app.get("/admin/experiments/{exp_id}/history")
+def admin_experiment_history(exp_id: str, admin: models.User = Depends(auth.require_admin)):
+    """单个实验的逐 epoch 训练曲线。"""
+    try:
+        return experiments.get_history(exp_id)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/admin/experiments/{exp_id}/confusion")
+def admin_experiment_confusion(exp_id: str, admin: models.User = Depends(auth.require_admin)):
+    """在统一测试集上现算混淆矩阵（带缓存，首次约需数秒）。"""
+    try:
+        return experiments.compute_confusion(exp_id)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.put("/admin/model", response_model=schemas.ModelConfig)
