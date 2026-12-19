@@ -6,8 +6,8 @@
     第 1 页 = 1~40，第 2 页 = 41~80，依次类推。
 
 输出：
-    ./gesture_images_clean/<类别>/...   清洗后的数据集
-    ./gesture_images_split_clean/train、test   重新划分（分层 80/20）
+    ./gesture_images_clean2/<类别>/...   清洗后的数据集
+    ./gesture_images_split_v4/train、test   重新划分（分层 80/20）
 """
 
 import glob
@@ -19,9 +19,9 @@ import shutil
 from PIL import Image
 
 SCAN = '../.screenshots/clean/scan.json'
-SRC_ROOT = './gesture_images'
-CLEAN_ROOT = './gesture_images_clean'
-SPLIT_ROOT = './gesture_images_split_clean'
+SRC_ROOT = './gesture_images_clean2'
+CLEAN_ROOT = './gesture_images_rebuilt'
+SPLIT_ROOT = './gesture_images_split_rebuilt'
 CLASS_NAMES = ['OK', '比心', '拳头', '手掌', '竖大拇指']
 SEED = 42
 TEST_RATIO = 0.2

@@ -17,7 +17,7 @@ import requests
 from PIL import Image
 
 SAVE_ROOT = './gesture_images_raw2'
-EXISTING_ROOTS = ['./gesture_images', './gesture_images_clean2']
+EXISTING_ROOTS = ['./gesture_images_clean2']
 MIN_SIDE = 200
 MAX_PER_CLASS = 900
 PAGE_SIZE = 30

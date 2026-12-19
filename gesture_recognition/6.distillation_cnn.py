@@ -7,7 +7,7 @@
 
 前置条件：
     ./models/gesture_classification_model.pth  教师模型（先跑 3.train_cnn.py）
-    ./gesture_images_split/                    划分后的数据集（先跑 2.split_data.py）
+    ./gesture_images_split_v4/                    划分后的数据集（先跑 2.split_data.py）
 
 输出：./models/distilled_gesture_model.pth     测试集准确率最高的学生模型
 """
@@ -24,7 +24,7 @@ from torchvision import datasets, models, transforms
 from PIL import Image
 from tqdm import tqdm
 
-DATA_DIR = './gesture_images_split'
+DATA_DIR = './gesture_images_split_v4'
 TRAIN_DIR = os.path.join(DATA_DIR, 'train')
 TEST_DIR = os.path.join(DATA_DIR, 'test')
 TEACHER_PATH = './models/gesture_classification_model.pth'
@@ -160,7 +160,7 @@ def main():
                                             loader=pil_loader_rgb, is_valid_file=is_valid_image)
     except FileNotFoundError as e:
         print('数据集读取失败：%s' % e)
-        print('请先运行 2.split_data.py 生成 ./gesture_images_split/train 与 test')
+        print('请先运行 2.split_data.py 生成 ./gesture_images_split_v4/train 与 test')
         return
     if len(train_dataset) == 0 or len(test_dataset) == 0:
         print('训练集或测试集为空，请检查图片是否可正常读取')

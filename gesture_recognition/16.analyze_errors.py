@@ -11,7 +11,7 @@ from torchvision import models, transforms
 
 MODELS = './models'
 CKPT = os.path.join(MODELS, 'gesture_classification_improved.pth')
-TEST_DIR = './gesture_images_split/test'
+TEST_DIR = './gesture_images_split_v4/test'
 OUT_DIR = '../.screenshots'
 MEAN = [0.485, 0.456, 0.406]
 STD = [0.229, 0.224, 0.225]

@@ -7,7 +7,7 @@
 第二步（人工查看 ../.screenshots/hard/ 中的拼图，把可保留编号填入 KEEP）：
     python 25.review_hard_cases.py --apply
 
-输出：./gesture_images_split_v4/{train,test}/<类别>/
+输出：./gesture_images_split_rebuilt_hard/{train,test}/<类别>/
 测试集从 v3 原样复制，新增图片只进入训练集。
 """
 
@@ -20,8 +20,8 @@ import shutil
 from PIL import Image, ImageDraw, ImageFont
 
 RAW_ROOT = './gesture_images_hard'
-BASE_SPLIT = './gesture_images_split_v3'
-OUT_SPLIT = './gesture_images_split_v4'
+BASE_SPLIT = './gesture_images_split_v4'
+OUT_SPLIT = './gesture_images_split_rebuilt_hard'
 OUT_DIR = '../.screenshots/hard'
 HARD_CLASSES = ['比心', '手掌']
 ALL_CLASSES = ['OK', '比心', '拳头', '手掌', '竖大拇指']

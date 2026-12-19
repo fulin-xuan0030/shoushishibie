@@ -26,7 +26,7 @@ from PIL import Image
 
 SAVE_ROOT = './gesture_images_raw3'
 EXISTING_ROOTS = [
-    './gesture_images', './gesture_images_clean2',
+    './gesture_images_clean2',
     './gesture_images_raw2', './gesture_images_raw3',
     './gesture_images_hard',
 ]

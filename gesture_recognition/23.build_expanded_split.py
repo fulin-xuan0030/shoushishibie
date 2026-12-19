@@ -9,7 +9,7 @@
 用法（在 gesture_recognition/ 下运行）：
     python 23.build_expanded_split.py
 
-输出：./gesture_images_split_v3/{train,test}/<类别>/
+输出：./gesture_images_split_expanded/{train,test}/<类别>/
 """
 
 import argparse
@@ -74,7 +74,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--clean-split', default='./gesture_images_split_clean2')
     parser.add_argument('--raw', nargs='+', default=['./gesture_images_raw3', './gesture_images_raw2'])
-    parser.add_argument('--out', default='./gesture_images_split_v3')
+    parser.add_argument('--out', default='./gesture_images_split_expanded')
     parser.add_argument('--ckpt', default='./models/gesture_classification_clean2.pth')
     parser.add_argument('--conf', type=float, default=0.55, help='新图片被保留所需的最低预测置信度')
     args = parser.parse_args()

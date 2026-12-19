@@ -32,7 +32,7 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision import models, transforms
 from tqdm import tqdm
 
-DATA_DIR = './gesture_images_split'
+DATA_DIR = './gesture_images_split_v4'
 TRAIN_DIR = os.path.join(DATA_DIR, 'train')
 TEST_DIR = os.path.join(DATA_DIR, 'test')
 MODEL_DIR = './models'

@@ -10,7 +10,7 @@
       但输入尺寸用 AlexNet 原生的 224x224（128 时 AlexNet 明显欠拟合），
       因此这是一次「各自最优配置」的对比，而不是逐项完全对齐的对比。
 
-输入：./gesture_images_split/train、./gesture_images_split/test
+输入：./gesture_images_split_v4/train、./gesture_images_split_v4/test
 输出：./models/gesture_alexnet.pth             AlexNet 权重（含 class_names、img_size）
       ./training_history_alexnet.png          训练曲线
       ./compare_resnet_alexnet.png            ResNet18 vs AlexNet 对比柱状图
@@ -38,7 +38,7 @@ import matplotlib.pyplot as plt
 # ----------------------------------------------------------------------------
 # 全局配置：与 3.train_cnn.py 完全一致，保证对比公平
 # ----------------------------------------------------------------------------
-DATA_DIR = './gesture_images_split'
+DATA_DIR = './gesture_images_split_v4'
 TRAIN_DIR = os.path.join(DATA_DIR, 'train')
 TEST_DIR = os.path.join(DATA_DIR, 'test')
 MODEL_DIR = './models'
@@ -249,7 +249,7 @@ def main():
         train_dataset, test_dataset, train_loader, test_loader = build_loaders()
     except (FileNotFoundError, RuntimeError) as e:
         print('数据集读取失败：%s' % e)
-        print('请先运行 2.split_data.py 生成 ./gesture_images_split/train 与 test')
+        print('请先运行 2.split_data.py 生成 ./gesture_images_split_v4/train 与 test')
         return
 
     class_names = train_dataset.classes

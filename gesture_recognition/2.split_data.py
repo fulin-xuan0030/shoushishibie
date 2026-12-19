@@ -5,9 +5,9 @@
 用法（必须在 gesture_recognition/ 目录下运行）：
     python 2.split_data.py
 
-输入：./gesture_images/<类别>/    原始手势图片
-输出：./gesture_images_split/train/<类别>/   每类 80%
-      ./gesture_images_split/test/<类别>/    每类 20%
+输入：./gesture_images_clean2/<类别>/    清洗后的手势图片
+输出：./gesture_images_split_rebuilt/train/<类别>/   每类 80%
+      ./gesture_images_split_rebuilt/test/<类别>/    每类 20%
 
 说明：
     固定随机种子 42，保证每次划分结果一致，便于复现实验。
@@ -17,8 +17,8 @@ import os
 import random
 import shutil
 
-SRC_DIR = './gesture_images'
-DST_DIR = './gesture_images_split'
+SRC_DIR = './gesture_images_clean2'
+DST_DIR = './gesture_images_split_rebuilt'
 SPLIT_RATIO = 0.8
 RANDOM_SEED = 42
 

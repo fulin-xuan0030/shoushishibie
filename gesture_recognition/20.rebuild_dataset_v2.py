@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """第二轮清洗：应用复核结果，去重后重建数据集划分。
 
-复核序号来自 17.scan_dataset.py 对 gesture_images_clean 的扫描结果：
+复核序号来自 17.scan_dataset.py 对 gesture_images_clean2 的扫描结果：
     review = 预测不符 + 低置信（<0.45），第 1 页 = 1~40，第 2 页 = 41~49。
 
 输出：
@@ -16,9 +16,9 @@ import random
 import shutil
 
 SCAN = '../.screenshots/clean2/scan.json'
-SRC_ROOT = './gesture_images_clean'
-CLEAN_ROOT = './gesture_images_clean2'
-SPLIT_ROOT = './gesture_images_split_clean2'
+SRC_ROOT = './gesture_images_clean2'
+CLEAN_ROOT = './gesture_images_rebuilt_v2'
+SPLIT_ROOT = './gesture_images_split_rebuilt_v2'
 CLASS_NAMES = ['OK', '比心', '拳头', '手掌', '竖大拇指']
 SEED = 42
 TEST_RATIO = 0.2

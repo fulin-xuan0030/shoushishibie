@@ -17,7 +17,7 @@ import torch.nn.functional as F
 from PIL import Image, ImageDraw, ImageFont
 from torchvision import models, transforms
 
-ROOT = './gesture_images'
+ROOT = './gesture_images_clean2'
 CKPT = './models/gesture_classification_clean.pth'
 OUT_DIR = '../.screenshots/clean2'
 CONF_THRESHOLD = 0.45

@@ -29,7 +29,7 @@ from PIL import Image, ImageTk
 TEACHER_PATH = './models/gesture_classification_model.pth'
 STUDENT_PATH = './models/distilled_gesture_model.pth'
 USER_FILE = './user_info.txt'
-TEST_DIR = './gesture_images_split/test'
+TEST_DIR = './gesture_images_split_v4/test'
 
 IMG_SIZE = 128
 FALLBACK_CLASS_NAMES = ['OK', '比心', '拳头', '手掌', '竖大拇指']

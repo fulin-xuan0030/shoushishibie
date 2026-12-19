@@ -5,7 +5,7 @@
 用法（必须在 gesture_recognition/ 目录下运行）：
     python 3.train_cnn.py
 
-输入：./gesture_images_split/train、./gesture_images_split/test
+输入：./gesture_images_split_v4/train、./gesture_images_split_v4/test
 输出：./models/gesture_classification_model.pth   教师模型
       ./training_history.png                      训练曲线
       ./prediction_<类别>.png                     单张预测可视化
@@ -31,7 +31,7 @@ import matplotlib.pyplot as plt
 # ----------------------------------------------------------------------------
 # 全局配置
 # ----------------------------------------------------------------------------
-DATA_DIR = './gesture_images_split'
+DATA_DIR = './gesture_images_split_v4'
 TRAIN_DIR = os.path.join(DATA_DIR, 'train')
 TEST_DIR = os.path.join(DATA_DIR, 'test')
 MODEL_DIR = './models'
@@ -246,7 +246,7 @@ def main():
         train_dataset, test_dataset, train_loader, test_loader = build_loaders()
     except (FileNotFoundError, RuntimeError) as e:
         print('数据集读取失败：%s' % e)
-        print('请先运行 2.split_data.py 生成 ./gesture_images_split/train 与 test')
+        print('请先运行 2.split_data.py 生成 ./gesture_images_split_v4/train 与 test')
         return
     class_names = train_dataset.classes
     if test_dataset.classes != class_names:
